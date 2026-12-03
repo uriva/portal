@@ -251,6 +251,7 @@ Deno.test({
       const { encrypt, sign, getPublicKey: getPub } = await import(
         "./common/src/crypto.ts"
       );
+      const { signableString } = await import("./client/src/connect.ts");
 
       const ws = new WebSocket(HUB_URL);
       await new Promise<void>((resolve) => {
@@ -278,7 +279,7 @@ Deno.test({
         payload: { id: "test1", payload: "stale" },
       });
       const encPayload = await encrypt(alice, getPub(bob), innerPayload);
-      const signableStr = encPayload + getPub(bob) + staleTimestamp;
+      const signableStr = signableString(encPayload, getPub(bob), staleTimestamp);
       ws.send(
         JSON.stringify({
           type: "message",
@@ -298,6 +299,113 @@ Deno.test({
         !bobReceivedMessage,
         "bob should not have received the stale message",
       );
+
+      ws.close();
+      bobFn.close();
+    } finally {
+      await killHub(hub);
+    }
+  },
+});
+
+Deno.test({
+  name: "e2e: hub rejects invalid hybrid signature and client rejects tampered ciphertext",
+  ...testOpts,
+  fn: async () => {
+    const hub = await startHub();
+    try {
+      const alice = generatePrivateKey();
+      const bob = generatePrivateKey();
+      const { encrypt, sign, getPublicKey: getPub } = await import(
+        "./common/src/crypto.ts"
+      );
+      const { signableString } = await import("./client/src/connect.ts");
+
+      // 1. Hub rejects bad challenge signature
+      const badWs = new WebSocket(HUB_URL);
+      const badAuthResult = await new Promise<string>((resolve) => {
+        badWs.onmessage = (event: MessageEvent) => {
+          const msg = JSON.parse(String(event.data));
+          if (msg.type === "challenge") {
+            badWs.send(
+              JSON.stringify({
+                type: "id",
+                payload: {
+                  publicKey: getPub(alice),
+                  certificate: sign(bob, msg.payload.challenge), // wrong signer
+                },
+              }),
+            );
+          }
+          if (msg.type === "bad-auth" || msg.type === "validated") {
+            resolve(msg.type);
+          }
+        };
+      });
+      assertEquals(badAuthResult, "bad-auth");
+      badWs.close();
+
+      // 2. Client drops tampered ciphertext even when re-signed by sender
+      let bobReceived = false;
+      const bobFn = await connect({
+        privateKey: bob,
+        hubUrl: HUB_URL,
+        reconnect: false,
+        onMessage: () => {
+          bobReceived = true;
+          return Promise.resolve();
+        },
+        onClose: () => {},
+      });
+
+      const ws = new WebSocket(HUB_URL);
+      await new Promise<void>((resolve) => {
+        ws.onmessage = (event: MessageEvent) => {
+          const msg = JSON.parse(String(event.data));
+          if (msg.type === "challenge") {
+            ws.send(
+              JSON.stringify({
+                type: "id",
+                payload: {
+                  publicKey: getPub(alice),
+                  certificate: sign(alice, msg.payload.challenge),
+                },
+              }),
+            );
+          }
+          if (msg.type === "validated") resolve();
+        };
+      });
+
+      const ts = Date.now();
+      const innerPayload = JSON.stringify({
+        type: "message",
+        payload: { id: "tamper1", payload: "secret" },
+      });
+      const encPayload = await encrypt(alice, getPub(bob), innerPayload);
+      // Corrupt the last character of the base64url ciphertext while keeping valid signature
+      const lastChar = encPayload.at(-1);
+      const tamperedPayload =
+        encPayload.slice(0, -1) + (lastChar === "A" ? "B" : "A");
+
+      ws.send(
+        JSON.stringify({
+          type: "message",
+          payload: {
+            to: getPub(bob),
+            from: getPub(alice),
+            payload: tamperedPayload,
+            timestamp: ts,
+            certificate: sign(
+              alice,
+              signableString(tamperedPayload, getPub(bob), ts),
+            ),
+          },
+        }),
+      );
+
+      await delay(500);
+      assert(!bobReceived, "bob should have rejected tampered ciphertext");
 
       ws.close();
       bobFn.close();

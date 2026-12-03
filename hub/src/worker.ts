@@ -53,38 +53,44 @@ const handleUpgrade = (req: Request): Response => {
   server.accept();
 
   let socketPublicKey: null | PublicKey = null;
-  const challenge = randomString(10);
+  const challenge = randomString(32);
   sendMessageToClient({ type: "challenge", payload: { challenge } })(server);
 
   server.addEventListener("message", (ev: MessageEvent) => {
-    const raw = typeof ev.data === "string" ? ev.data : String(ev.data);
-    const { type, payload }: ClientLibToServer | RelayMessage = JSON.parse(raw);
-    if (type === "relay") {
-      (get(publicKeyToSocket, payload.to) || []).forEach(
-        sendMessageToClient({ type: "message", payload }),
+    try {
+      const raw = typeof ev.data === "string" ? ev.data : String(ev.data);
+      const { type, payload }: ClientLibToServer | RelayMessage = JSON.parse(
+        raw,
       );
-    }
-    if (type === "id") {
-      if (socketPublicKey) return;
-      const { publicKey, certificate } = payload;
-      if (verify(publicKey, certificate, challenge)) {
-        socketPublicKey = publicKey;
-        set(
-          publicKeyToSocket,
-          publicKey,
-          conj(getOrDefault([], publicKeyToSocket, publicKey), server),
+      if (type === "relay") {
+        (get(publicKeyToSocket, payload.to) || []).forEach(
+          sendMessageToClient({ type: "message", payload }),
         );
-        sendMessageToClient({ type: "validated" })(server);
-      } else {
-        sendMessageToClient({ type: "bad-auth" })(server);
       }
-    }
-    if (type === "message") {
-      if (!socketPublicKey) return;
-      const { to } = payload;
-      getOrDefault([], publicKeyToSocket, to).forEach(
-        sendMessageToClient({ type: "message", payload }),
-      );
+      if (type === "id") {
+        if (socketPublicKey) return;
+        const { publicKey, certificate } = payload;
+        if (verify(publicKey, certificate, challenge)) {
+          socketPublicKey = publicKey;
+          set(
+            publicKeyToSocket,
+            publicKey,
+            conj(getOrDefault([], publicKeyToSocket, publicKey), server),
+          );
+          sendMessageToClient({ type: "validated" })(server);
+        } else {
+          sendMessageToClient({ type: "bad-auth" })(server);
+        }
+      }
+      if (type === "message") {
+        if (!socketPublicKey) return;
+        const { to } = payload;
+        getOrDefault([], publicKeyToSocket, to).forEach(
+          sendMessageToClient({ type: "message", payload }),
+        );
+      }
+    } catch (e) {
+      console.error("Failed to parse message", e);
     }
   });
 

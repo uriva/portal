@@ -16,8 +16,6 @@ const cmd = new Deno.Command("deno", {
     "--external",
     "cloudflare:workers",
     "--external",
-    "crypto",
-    "--external",
     "node:*",
     "-o",
     workerOut,
@@ -38,13 +36,10 @@ const header = `import { DurableObject as __cf_DurableObject } from "cloudflare:
 `;
 
 const patchedCode = header + "\n" +
-  rawCode
-    .replaceAll('from"crypto"', 'from"node:crypto"')
-    .replaceAll('from "crypto"', 'from "node:crypto"')
-    .replace(
-      /class(?:\s+[a-zA-Z0-9_$]+)?\{fetch\(/,
-      "class extends __cf_DurableObject{fetch(",
-    );
+  rawCode.replace(
+    /class(?:\s+[a-zA-Z0-9_$]+)?\{fetch\(/,
+    "class extends __cf_DurableObject{fetch(",
+  );
 
 await Deno.writeTextFile(workerOut, patchedCode);
 console.log(

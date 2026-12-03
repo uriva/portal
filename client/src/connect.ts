@@ -32,21 +32,21 @@ interface ClientToLib {
 
 const MAX_MESSAGE_AGE_MS = 5 * 60 * 1000;
 
-const signableString = (
+export const signableString = (
   encryptedPayload: string,
   to: PublicKey,
   timestamp: number,
-) => encryptedPayload + to + timestamp;
+): string => `portal.msg.v1\0${encryptedPayload}\0${to}\0${timestamp}`;
 
 const signEncryptedMessage =
-  (privateKey: PrivateKey, to: PublicKey) =>
+  (privateKey: PrivateKey, from: PublicKey, to: PublicKey) =>
   (encryptedStr: string): ServerRegularMessage => {
     const timestamp = Date.now();
     return {
       type: "message",
       payload: {
         to,
-        from: getPublicKey(privateKey),
+        from,
         payload: encryptedStr,
         timestamp,
         certificate: sign(
@@ -58,10 +58,10 @@ const signEncryptedMessage =
   };
 
 const encryptAndSign =
-  (publicKey: PublicKey, privateKey: PrivateKey) =>
+  (from: PublicKey, privateKey: PrivateKey) =>
   ({ payload, to }: ClientToLib): Promise<ServerRegularMessage> =>
-    encrypt(privateKey, publicKey, JSON.stringify(payload)).then(
-      signEncryptedMessage(privateKey, to),
+    encrypt(privateKey, to, JSON.stringify(payload)).then(
+      signEncryptedMessage(privateKey, from, to),
     );
 
 const DEFAULT_HUB_URL = "wss://portal.uriv.me/";
@@ -83,6 +83,7 @@ const connectOnce = ({
   close: () => void;
 }> =>
   new Promise((resolve, reject) => {
+    const myPublicKey = getPublicKey(privateKey);
     const socket = new WebSocket(hubUrl);
     const sendThruSocket = (message: types.ClientLibToServer) =>
       socket.send(JSON.stringify(message));
@@ -100,10 +101,9 @@ const connectOnce = ({
         resolve({
           close: () => socket.close(),
           send: (message) =>
-            encryptAndSign(
-              message.to,
-              privateKey,
-            )(message).then(sendThruSocket),
+            encryptAndSign(myPublicKey, privateKey)(message).then(
+              sendThruSocket,
+            ),
         });
       }
       if (message.type === "challenge") {
@@ -112,7 +112,7 @@ const connectOnce = ({
         sendThruSocket({
           type: "id",
           payload: {
-            publicKey: getPublicKey(privateKey),
+            publicKey: myPublicKey,
             certificate: sign(privateKey, challenge),
           },
         });
@@ -123,7 +123,7 @@ const connectOnce = ({
           !verify(
             from,
             certificate,
-            signableString(payload, getPublicKey(privateKey), timestamp),
+            signableString(payload, myPublicKey, timestamp),
           )
         ) {
           console.error("ignoring a message with bad certificate");
@@ -136,10 +136,15 @@ const connectOnce = ({
           );
           return;
         }
-        onMessage({
-          payload: JSON.parse(await decrypt(privateKey, from, payload)),
-          from,
-        });
+        try {
+          const decrypted = await decrypt(privateKey, from, payload);
+          onMessage({
+            payload: JSON.parse(decrypted),
+            from,
+          });
+        } catch (err) {
+          console.error("ignoring a message that failed decryption", err);
+        }
       }
     };
   });

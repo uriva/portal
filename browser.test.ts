@@ -46,6 +46,43 @@ const killProcess = (p: Deno.ChildProcess) => {
   }
 };
 
+const findChromePath = async (): Promise<string> => {
+  const candidates = [
+    Deno.env.get("CHROME_PATH"),
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+  ].filter((p): p is string => Boolean(p));
+
+  const home = Deno.env.get("HOME");
+  if (home) {
+    for (const cacheDir of [`${home}/.cache/ms-playwright`, `${home}/.cache/astral`]) {
+      try {
+        for await (const entry of Deno.readDir(cacheDir)) {
+          if (entry.isDirectory) {
+            candidates.push(`${cacheDir}/${entry.name}/chrome-linux64/chrome`);
+          }
+        }
+      } catch {
+        // cache dir doesn't exist
+      }
+    }
+  }
+
+  for (const path of candidates) {
+    try {
+      await Deno.stat(path);
+      return path;
+    } catch {
+      // try next
+    }
+  }
+  throw new Error(
+    "Chrome/Chromium binary not found; set CHROME_PATH environment variable",
+  );
+};
+
 Deno.test({
   name: "browser: two clients exchange messages in Chrome",
   sanitizeResources: false,
@@ -108,22 +145,24 @@ Deno.test({
       },
     );
 
-    // 4. Launch headless Chrome (no --dump-dom, just load the page)
-    const chromePath = "/usr/bin/google-chrome";
-    const chrome = new Deno.Command(chromePath, {
-      args: [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--disable-dev-shm-usage",
-        `http://localhost:${HTTP_PORT}/`,
-      ],
-      stdout: "inherit",
-      stderr: "inherit",
-    });
-    const chromeProcess = chrome.spawn();
+    let chromeProcess: Deno.ChildProcess | null = null;
 
     try {
+      // 4. Launch headless Chrome (no --dump-dom, just load the page)
+      const chromePath = await findChromePath();
+      const chrome = new Deno.Command(chromePath, {
+        args: [
+          "--headless=new",
+          "--no-sandbox",
+          "--disable-gpu",
+          "--disable-dev-shm-usage",
+          `http://localhost:${HTTP_PORT}/`,
+        ],
+        stdout: "inherit",
+        stderr: "inherit",
+      });
+      chromeProcess = chrome.spawn();
+
       // 5. Wait for the result (with timeout)
       const timeout = setTimeout(() => {
         resultPromise.resolve("TEST_TIMEOUT");
@@ -141,7 +180,7 @@ Deno.test({
 
       assert(result === "TEST_PASS", "Unexpected result: " + result);
     } finally {
-      killProcess(chromeProcess);
+      if (chromeProcess) killProcess(chromeProcess);
       ac.abort();
       killProcess(hub);
     }

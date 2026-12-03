@@ -1,8 +1,9 @@
 const { connect, getPublicKey } = require("message-portal");
 
 const alice =
-  "a0df4297637a6d0087414e6cb8d295f4284a42fb1da38362ee0c17e31765dd03";
-const bob = "f353ce7b4df97a8db6ec6dc2acafee09b4e84848a1fd0f9a1066fa926112f791";
+  "portal.sk.v1.ed25519-mldsa65-x25519-mlkem768.7GIGkwMx45CPQR7DyBEklHMS0X7DTEyJZ7SjjJyM-lo";
+const bob =
+  "portal.sk.v1.ed25519-mldsa65-x25519-mlkem768.tSSHX7Pm0kW_I61RWkcsNra1pqkF25TF-d1Jy4DGRb0";
 
 connect({
   privateKey: bob,

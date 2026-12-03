@@ -63,7 +63,7 @@ const onClientMessage = (
 
 const onClientConnect = (socket: WebSocket) => {
   let socketPublicKey: null | PublicKey = null;
-  const challenge = randomString(10);
+  const challenge = randomString(32);
   sendMessageToClient({ type: "challenge", payload: { challenge } })(socket);
   
   socket.addEventListener("close", () => {

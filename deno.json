@@ -5,9 +5,6 @@
     "deploy": "npx wrangler deploy",
     "test": "deno test -A"
   },
-  "imports": {
-    "crypto": "node:crypto"
-  },
   "exports": "./hub/src/index.ts",
   "main": "./hub/src/index.ts"
 }

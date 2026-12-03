@@ -105,14 +105,24 @@ Messages are e2e encrypted, so the server cannot look into them.
 
 ## Security
 
-The relay server never sees your messages. Every message is encrypted with the
-recipient's public key before it leaves your machine, using ECDH key exchange
-over secp256k1. The server just shuffles opaque blobs around. A compromised
-server learns nothing about your message contents.
+The relay server never sees your messages. Every message is end-to-end encrypted
+with the recipient's public key before it leaves your machine using hybrid
+post-quantum cryptography:
 
-This matters because the relay is a third party. You shouldn't have to trust it.
-With portal, you don't. The server could be logging everything and it wouldn't
-help an attacker.
+- **Key exchange & encryption:** Ephemeral **X25519 + ML-KEM-768** hybrid KEM
+  combined via **HKDF-SHA-256** (bound to both sender and recipient identities
+  and KEM ciphertexts) into a fresh per-message **AES-256-GCM** authenticated
+  encryption key.
+- **Identity & message signatures:** Hybrid **Ed25519 + ML-DSA-65** signatures
+  (both the classical and post-quantum signatures must verify).
+- **Crypto agility:** Keys, signatures, and encrypted payloads carry explicit
+  version and algorithm envelopes (for example,
+  `portal.pk.v1.ed25519-mldsa65-x25519-mlkem768.<payload>`).
+
+The server just shuffles opaque blobs around. A compromised server—or an
+attacker recording traffic today for future quantum decryption—learns nothing
+about your message contents, and any ciphertext tampering is detected and
+rejected.
 
 Every message includes a timestamp signed by the sender. The recipient rejects
 anything older than 5 minutes. This means if someone records your encrypted
