@@ -84,6 +84,7 @@ const connectOnce = ({
 }> =>
   new Promise((resolve, reject) => {
     const myPublicKey = getPublicKey(privateKey);
+    let challenged = false;
     const socket = new WebSocket(hubUrl);
     const sendThruSocket = (message: types.ClientLibToServer) =>
       socket.send(JSON.stringify(message));
@@ -107,8 +108,17 @@ const connectOnce = ({
         });
       }
       if (message.type === "challenge") {
-        console.debug("got challenge");
+        if (challenged) return;
         const { challenge } = message.payload;
+        if (
+          typeof challenge !== "string" ||
+          !/^[A-Za-z0-9_-]{16,128}$/.test(challenge)
+        ) {
+          console.error("ignoring invalid auth challenge");
+          return;
+        }
+        challenged = true;
+        console.debug("got challenge");
         sendThruSocket({
           type: "id",
           payload: {

@@ -18,17 +18,11 @@ type ServerRegularMessage = types.ServerRegularMessage;
 type ValidatedMessage = types.ValidatedMessage;
 type PublicKey = crypto.PublicKey;
 
-type RelayMessage = {
-  type: "relay";
-  payload: RegularMessagePayload;
-};
-
 type ServerOutgoingMessage =
   | ServerRegularMessage
   | ServerChallengeMessage
   | ValidatedMessage
-  | NotValidatedMessage
-  | RelayMessage;
+  | NotValidatedMessage;
 
 const publicKeyToSocket: Map<string, WebSocket[]> = new Map();
 
@@ -59,14 +53,9 @@ const handleUpgrade = (req: Request): Response => {
   server.addEventListener("message", (ev: MessageEvent) => {
     try {
       const raw = typeof ev.data === "string" ? ev.data : String(ev.data);
-      const { type, payload }: ClientLibToServer | RelayMessage = JSON.parse(
+      const { type, payload }: ClientLibToServer = JSON.parse(
         raw,
       );
-      if (type === "relay") {
-        (get(publicKeyToSocket, payload.to) || []).forEach(
-          sendMessageToClient({ type: "message", payload }),
-        );
-      }
       if (type === "id") {
         if (socketPublicKey) return;
         const { publicKey, certificate } = payload;
